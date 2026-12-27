@@ -1,0 +1,6 @@
+{
+  "name": "kritzelpost",
+  "private": true,
+  "scripts": { "build": "python3 src/build.py" },
+  "devDependencies": { "peerjs": "1.5.4", "qrcode-generator": "1.4.4" }
+}
