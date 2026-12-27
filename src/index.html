@@ -120,7 +120,7 @@ pick:()=>`<div class="wrap mid"><h1 tabindex="-1">Such dir etwas aus</h1><p>${S.
 draw:()=>pad(`<h2 tabindex="-1">${esc(S.chain.at(-1).t)}</h2>${clock()}`,`<button class="go" id="done" data-a="done">Fertig, weitergeben</button>`),
 guess:()=>`<div class="wrap mid"><h1 tabindex="-1">Was ist das?</h1><canvas class="paper" data-c="${S.chain.length-1}" style="width:min(100%,56vh);aspect-ratio:1"></canvas><form class="pick" data-f="guess"><label for="gs">Schreib auf, was du erkennst</label><input id="gs" maxlength="60" autocomplete="off" required><button class="go">Abgeben</button></form></div>`,
 show0:()=>`<div class="wrap mid">${cray(S.order[0],'guy')}<h1 tabindex="-1">Kommt alle her!</h1><p>Die Post ist angekommen. Schaut euch gemeinsam an, was unterwegs passiert ist.</p><button class="go" data-a="open">Auspacken</button></div>`,
-show:()=>{const all=S.seen>=S.chain.length;return `<div class="wrap"><h1 tabindex="-1">Die Post ist da</h1><div class="chain">${S.chain.slice(0,S.seen).map((c,i)=>`<figure>${who(c.by)}${c.ink?`<canvas data-c="${i}" role="img" aria-label="Bild von ${esc(S.names[c.by])}"></canvas>`:`<div class="big say">${esc(c.t)}</div>`}</figure>`).join('')}</div>${all?`<div class="mid" style="display:grid;gap:8px"><h2>Aus „${esc(S.chain[0].t)}“ wurde „${esc(S.chain.at(-1).t)}“</h2></div><button class="go" data-a="again">Nächste Runde</button><button data-a="view" data-x="home">Zum Start</button>`:`<button class="go" id="next" data-a="next">${S.chain[S.seen].ink?'Und das wurde gemalt':'Und das wurde erkannt'}</button>`}</div>`},
+show:()=>{const all=S.seen>=S.chain.length;return `<div class="wrap"><h1 tabindex="-1">Die Post ist da</h1><div class="chain">${S.chain.slice(0,S.seen).map((c,i)=>`<figure>${who(c.by)}${c.ink?`<canvas data-c="${i}" role="img" aria-label="Bild von ${esc(S.names[c.by])}"></canvas>`:`<div class="big say">${esc(c.t)}</div>`}</figure>`).join('')}</div>${all?`<div class="mid" style="display:grid;gap:8px"><h2>Aus „${esc(S.chain[0].t)}“ wurde „${esc(S.chain.at(-1).t)}“</h2></div><button class="go" data-a="again">Nächste Runde</button>${S.book?.length?`<button data-a="pdf">${PDFT}</button>`:''}<button data-a="view" data-x="home">Zum Start</button>`:`<button class="go" id="next" data-a="next">${S.chain[S.seen].ink?'Und das wurde gemalt':'Und das wurde erkannt'}</button>`}</div>`},
 team:()=>`<div class="wrap mid">${cray([5,1,2,3][S.t],'guy')}<h1 tabindex="-1">${esc(S.teams[S.t])} ist dran</h1><p>Zug ${S.round} von ${S.rounds}. Wählt, wer malt. Nur diese Person darf das nächste Bild sehen.</p><button class="go" data-a="turn">Ich male</button>${X}</div>`,
 card:()=>`<div class="wrap mid"><p>Nur für die Person, die malt:</p><div class="big word">${esc(S.word)}</div><p>Die Uhr startet, sobald du malst. Noch ${S.left} Sekunden.</p><button class="go" data-a="mdraw">Losmalen</button></div>`,
 mdraw:()=>pad(`<h2 id="peek">${S.got} erraten</h2>${clock()}`,`<button data-a="skip">Weiter</button><button id="look">Wort zeigen</button><button class="go" data-a="hit">Erraten!</button>`),
@@ -136,7 +136,7 @@ const view=(v,keep)=>{clearInterval(tick);paused=0;ro?.disconnect();S.v=v;app.cl
  if(v=='draw'&&S.left>0)timer(finish);if(v=='mdraw')timer(()=>{S.pts[S.t]+=S.got;view('end')});
  if(v=='mdraw'){const b=$('#look'),p=$('#peek'),on=e=>{e.preventDefault();p.textContent=S.word},off=()=>p.textContent=S.got+' erraten';b.onpointerdown=on;b.onpointerup=b.onpointerleave=b.onpointercancel=b.onblur=off;b.onkeydown=e=>{if(e.key==' '||e.key=='Enter')on(e)};b.onkeyup=off;b.oncontextmenu=e=>e.preventDefault()}
  if(!keep){scrollTo(0,0);$('h1')?.focus({preventScroll:true})}save()};
-const advance=()=>{S.step++;view(S.step<S.order.length?'pass':'show0')};
+const advance=()=>{S.step++;if(S.step==S.order.length)(S.book??=[]).push({title:`Runde ${S.book.length+1}: Post von ${S.names[S.order[0]]}`,items:S.chain.map(c=>({...c,name:S.names[c.by]}))});view(S.step<S.order.length?'pass':'show0')};
 const finish=()=>{S.chain.push({by:S.order[S.step],ink:S.ink});S.ink=[];advance()};
 const toDraw=()=>{S.ink=[];S.left=+S.drawT;view('draw')};
 const chosen=t=>{S.chain.push({by:S.order[0],t});S.names.length%2?advance():toDraw()};
@@ -147,7 +147,7 @@ const tidy=()=>{S.names=S.names.map((n,i)=>n.trim()||PC[i][0]);S.teams=S.teams.m
 const acts={view:x=>view(x),set:(x,b)=>{S[b.dataset.k]=isNaN(x)?x:+x;view(S.v,1);$(`[data-k=${b.dataset.k}][data-x="${x}"]`).focus()},
  add:(x,b)=>{const k=b.dataset.k,l=S[k];l.push(k=='names'?(PC.find(p=>!l.includes(p[0]))||PC[l.length])[0]:'Team '+['','','Grün','Orange'][l.length]);view(S.v,1);$('#'+(k=='names'?'n':'t')+(l.length-1)).select()},
  del:(x,b)=>{S[b.dataset.k].splice(x,1);view(S.v,1)},
- startP:()=>{tidy();newPost()},again:()=>{S.start++;newPost()},
+ startP:()=>{tidy();S.book=[];newPost()},again:()=>{S.start++;newPost()},
  ready:()=>{if(!S.step)return view('pick');S.chain.at(-1).ink?view('guess'):toDraw()},
  choose:x=>chosen(S.opts[x]),reopt:()=>{opts();view('pick',1)},done:()=>{if(drawn())finish()},
  open:()=>{S.seen=1;view('show')},next:()=>{S.seen++;view('show',1);app.querySelector('figure:last-child').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},
@@ -160,6 +160,7 @@ app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.d
 app.addEventListener('input',e=>{const d=e.target.dataset;if(d.l){S[d.l][d.i]=e.target.value;save()}});
 app.addEventListener('submit',e=>{e.preventDefault();const f=forms[e.target.dataset.f];if(f)return f();const t=e.target.querySelector('input').value.trim();if(!t)return;if(e.target.dataset.f=='own')chosen(t);else{S.chain.push({by:S.order[S.step],t});advance()}});
 $('#quit').onclose=()=>paused+=Date.now()-pausedAt;$('#stay').onclick=()=>$('#quit').close();$('#leave').onclick=()=>{$('#quit').close();quitNet();view('home')};
+/*PDF*/
 const forms={},quitNet=()=>{},resumeNet=()=>false;/*ONLINE*/
 let begun;const start=d=>{if(begun)return;begun=1;let o=d?.v?d:null;try{o??=JSON.parse(localStorage.getItem(KEY))}catch{}if(V[o?.v])S={...S,...o};if(resumeNet())return;try{view(S.v)}catch{view('home')}};
 self.claude?.hot?.ready?self.claude.hot.ready(start):start();

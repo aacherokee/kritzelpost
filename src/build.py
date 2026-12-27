@@ -8,4 +8,6 @@ lib=''.join('<script>/* %s, MIT */\n%s\n</script>'%(n,re.sub(r'//# sourceMapping
 s=s.replace('<main id="app">',lib+'<main id="app">',1)
 stub="const forms={},quitNet=()=>{},resumeNet=()=>false;/*ONLINE*/"
 assert s.count(stub)==1
+assert s.count('/*PDF*/')==1
+s=s.replace('/*PDF*/',(src/'pdf.js').read_text())
 (root/'index.html').write_text(s.replace(stub,(src/'online.js').read_text()))

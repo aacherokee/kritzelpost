@@ -28,6 +28,7 @@ const dial=g=>{const c=conn=peer.connect('kritzelpost-'+N.code.toLowerCase(),{re
  c.on('close',()=>{if(g==gen){status('Verbindung unterbrochen. Neuer Versuch …');setTimeout(()=>{if(g==gen&&N)openPeer()},1500)}})};
 const fromHost=m=>{if(m.t=='view'){status('');show(m.v)}
  else if(m.t=='ink'){netInk.length=Math.min(netInk.length,m.from);netInk.push(...m.ss);const c=$('#watch');if(c)paint(c,netInk)}
+ else if(m.t=='book')savePdf(m.book);
  else if(m.t=='bye'||m.t=='full'){quitNet();page(`<div class="wrap mid"><h1 tabindex="-1">${m.t=='bye'?'Der Raum ist zu':'Der Raum ist voll'}</h1><p>${m.t=='bye'?'Das Spiel wurde beendet, oder du wurdest entfernt.':'Mehr als 10 Leute passen nicht hinein.'}</p><button class="go" data-a="view" data-x="home">Zum Start</button></div>`)}};
 const offline=pid=>{conns.delete(pid);const p=H?.players.find(p=>p.pid==pid);if(p&&p.on){p.on=false;checkAll();push(true)}};
 const recv=(c,m)=>{c.seen=Date.now();
@@ -36,10 +37,12 @@ const recv=(c,m)=>{c.seen=Date.now();
   p.name=String(m.name||'').trim().slice(0,16)||'Gast';p.on=true;p.gone=false;const o=conns.get(m.pid);c.pid=m.pid;conns.set(m.pid,c);if(o&&o!=c)o.close();push();return}
  const i=H.players.findIndex(p=>p.pid==c.pid);if(i<1||conns.get(c.pid)!=c)return;
  if(m.t=='ping')return tell(c,{t:'pong'});
+ if(m.t=='book')return tell(c,{t:'book',book:bookOf()});
  if(m.t=='leave'){H.players[i].gone=true;return offline(c.pid)}
  if(['text','ink','pts','guess','word'].includes(m.t))handle(i,m)};
 
 /* Spielregeln, nur beim Gastgeber */
+const bookOf=()=>H.book?H.chains.map((c,p)=>({title:'Post von '+H.book[H.in[p]],items:c.map(e=>({...e,name:H.book[e.by]}))})):[];
 const clean=a=>(Array.isArray(a)?a:[]).slice(0,2000).map(s=>s?.clear?{clear:1}:{c:INK.includes(s?.c)?s.c:'#ffffff',w:Math.min(100,Math.max(1,+s?.w||6)),p:(Array.isArray(s?.p)?s.p:[]).slice(0,8000).map(n=>Math.round(Math.min(1300,Math.max(-300,+n||0))))}).filter(s=>s.clear||s.p.length>1&&s.p.length%2==0);
 const norm=s=>s.toLowerCase().replace(/ß/g,'ss').normalize('NFD').replace(/[^a-z0-9]/g,'');
 const arm=s=>H.end=s?Date.now()+s*1000:0;
@@ -47,14 +50,14 @@ const chainOf=(pos,step=H.step)=>((pos-step)%H.in.length+H.in.length)%H.in.lengt
 const isDraw=()=>H.step%2==1;
 const drawer=()=>H.in[H.turn%H.in.length];
 const nextStep=()=>{H.in.forEach((i,pos)=>{const c=H.chains[chainOf(pos)];if(c.length<=H.step)c.push(isDraw()?{by:i,ink:[]}:{by:i,t:H.step?'Keine Ahnung':H.opts[pos][0]})});
- H.done=[];if(++H.step==H.in.length){H.ph='rev';H.rev={c:0,k:1};arm(0)}else arm(isDraw()?H.time:H.time&&60)};
+ H.done=[];if(++H.step==H.in.length){H.ph='rev';H.book=H.players.map(p=>p.name);H.rev={c:0,k:1};arm(0)}else arm(isDraw()?H.time:H.time&&60)};
 const newTurn=()=>{H.sub='choose';H.opts=[word(),word(),word()];H.word='';H.ink=[];H.hit=[];H.feed=[];arm(0)};
 const over=()=>{H.sub='over';arm(0)};
 const checkAll=()=>{if(H.ph=='live'&&H.sub=='draw'){const g=H.in.filter(i=>i!=drawer()&&H.players[i].on);if(H.hit.length&&g.every(i=>H.hit.includes(i))){over();return 1}}};
 const ctl={
  set:m=>{H[m.k]=m.x},
  kick:m=>{const p=H.players[m.i];if(H.ph!='lobby'||!m.i||!p)return;tell(conns.get(p.pid),{t:'bye'});conns.delete(p.pid);H.players.splice(m.i,1)},
- start:()=>{H.players=H.players.filter((p,i)=>!i||p.on);H.in=shuf(H.players.map((_,i)=>i));if(H.in.length<3)return;H.n++;
+ start:()=>{H.players=H.players.filter((p,i)=>!i||p.on);H.in=shuf(H.players.map((_,i)=>i));if(H.in.length<3)return;H.n++;H.book=null;
   if(H.mode=='post'){H.ph='work';H.step=0;H.done=[];H.chains=H.in.map(()=>[]);H.opts=H.in.map(()=>[0,1,2].map(()=>deal('phr',PHRASES)));arm(H.time&&60)}
   else{H.ph='live';H.turn=0;H.players.forEach(p=>p.pts=0);newTurn()}},
  force:()=>{if(H.ph=='work')nextStep();else if(H.ph=='live'&&H.sub!='over')over()},
@@ -73,7 +76,7 @@ const handle=(i,m)=>{if(!H)return;if(m.t=='ctl'){if(i==0&&ctl[m.a]){ctl[m.a](m);
   if(norm(t)==norm(H.word)){H.hit.push(i);const p=Math.max(1,4-H.hit.length);H.players[i].pts+=p;if(H.hit.length<4)H.players[drawer()].pts++;H.feed.push({i,ok:p})}else H.feed.push({i,t});
   H.feed=H.feed.slice(-5);checkAll();push(H.sub=='draw')}};
 const viewFor=(i,lite)=>{const pos=H.in?.indexOf(i)??-1,v={me:i,host:!i,code:N.code,ppl:H.players.map(p=>({n:p.name,on:p.on||false,pts:p.pts||0,gone:p.gone||false})),left:H.end?Math.max(0,Math.ceil((H.end-Date.now())/1000)):0};
- if(H.ph=='lobby')return{...v,ph:'lobby',mode:H.mode,time:H.time,rounds:H.rounds,k:'l'+JSON.stringify([v.ppl,H.mode,H.time,H.rounds,N.code])};
+ if(H.ph=='lobby')return{...v,ph:'lobby',book:!!H.book,mode:H.mode,time:H.time,rounds:H.rounds,k:'l'+JSON.stringify([v.ppl,H.mode,H.time,H.rounds,N.code,!!H.book])};
  v.k=H.n+'-';
  if(pos<0)return{...v,ph:'late',k:v.k+'late'};
  if(H.ph=='work'){v.miss=H.in.filter(j=>!H.done.includes(j));v.s=H.step;if(H.done.includes(i))return{...v,ph:'wait',k:v.k+'w'+H.step};
@@ -93,15 +96,16 @@ const link=()=>location.href.split('#')[0]+'#'+W.code;
 const qr=()=>{const q=qrcode(0,'M');q.addData(link());q.make();return q.createSvgTag({scalable:true,margin:3})};
 const feed=()=>W.feed.map(f=>`<li>${f.ok?`<b>${nm(f.i)} hat es! +${f.ok|0}</b>`:`${nm(f.i)}: ${esc(f.t)}`}</li>`).join('');
 const nscore=()=>{const a=W.ppl.map((p,i)=>({...p,i})).sort((a,b)=>b.pts-a.pts),m=Math.max(1,a[0].pts);return `<div class="score">${a.map(p=>`<div><span>${esc(p.n)}</span><b>${p.pts|0}</b><s style="--w:${p.pts/m*100}%;--c:${PC[p.i%10][1]}"></s></div>`).join('')}</div>`};
+const pdfB=()=>`<button data-a="npdf">${PDFT}</button>`;
 const missing=()=>W.miss.map(i=>nm(i)+(W.ppl[i].on?'':' (offline)')).join(', ');
 const P={
-lobby:()=>{const n=W.ppl.filter(p=>p.on).length;return `<div class="wrap"><div class="top"><h1 tabindex="-1">Raum ${W.code}</h1>${X}</div>${W.host?`<div class="invite"><div class="qr">${qr()}</div><div><p>QR-Code mit der Handykamera scannen. Oder diese Seite öffnen und den Code <b>${W.code}</b> eingeben.</p><button data-a="copy">Link kopieren</button><p>Lass dieses Handy während des Spiels offen, hier läuft alles zusammen.</p></div></div>`:'<p>Du bist drin! Gleich geht es los.</p>'}<ul class="ppl">${W.ppl.map((p,i)=>`<li${p.on?'':' class="off"'}>${nwho(i)}${W.host&&i?`<button data-a="kick" data-x="${i}" aria-label="${esc(p.n)} entfernen">×</button>`:''}</li>`).join('')}</ul>${W.host?`${nseg('Spiel','mode',[['post','Stille Post'],['live','Montagsmaler']])}<p>${W.mode=='post'?'Alle schreiben, malen und raten gleichzeitig. Die Bilder wandern von Handy zu Handy.':'Reihum malt eine Person, alle anderen tippen ihre Antwort. Wer schneller ist, bekommt mehr Punkte.'}</p>${nseg('Malzeit','time',[[45,'45 Sekunden'],[90,'90 Sekunden'],...(W.mode=='post'?[[0,'Ohne Uhr']]:[])])}${W.mode=='live'?nseg('Runden','rounds',[[1,'1'],[2,'2'],[3,'3']]):''}<button class="go" data-a="ctl" data-x="start" ${n<3?'disabled':''}>${n<3?`Noch ${3-n} ${n==2?'Person':'Leute'} nötig`:'Los geht’s'}</button>`:''}</div>`},
+lobby:()=>{const n=W.ppl.filter(p=>p.on).length;return `<div class="wrap"><div class="top"><h1 tabindex="-1">Raum ${W.code}</h1>${X}</div>${W.host?`<div class="invite"><div class="qr">${qr()}</div><div><p>QR-Code mit der Handykamera scannen. Oder diese Seite öffnen und den Code <b>${W.code}</b> eingeben.</p><button data-a="copy">Link kopieren</button><p>Lass dieses Handy während des Spiels offen, hier läuft alles zusammen.</p></div></div>`:'<p>Du bist drin! Gleich geht es los.</p>'}${W.book?pdfB():''}<ul class="ppl">${W.ppl.map((p,i)=>`<li${p.on?'':' class="off"'}>${nwho(i)}${W.host&&i?`<button data-a="kick" data-x="${i}" aria-label="${esc(p.n)} entfernen">×</button>`:''}</li>`).join('')}</ul>${W.host?`${nseg('Spiel','mode',[['post','Stille Post'],['live','Montagsmaler']])}<p>${W.mode=='post'?'Alle schreiben, malen und raten gleichzeitig. Die Bilder wandern von Handy zu Handy.':'Reihum malt eine Person, alle anderen tippen ihre Antwort. Wer schneller ist, bekommt mehr Punkte.'}</p>${nseg('Malzeit','time',[[45,'45 Sekunden'],[90,'90 Sekunden'],...(W.mode=='post'?[[0,'Ohne Uhr']]:[])])}${W.mode=='live'?nseg('Runden','rounds',[[1,'1'],[2,'2'],[3,'3']]):''}<button class="go" data-a="ctl" data-x="start" ${n<3?'disabled':''}>${n<3?`Noch ${3-n} ${n==2?'Person':'Leute'} nötig`:'Los geht’s'}</button>`:''}</div>`},
 late:()=>`<div class="wrap mid">${cray(W.me,'guy')}<h1 tabindex="-1">Hier läuft gerade ein Spiel</h1><p>In der nächsten Runde bist du dabei.</p>${X}</div>`,
 wait:()=>`<div class="wrap mid">${cray(W.me,'guy')}<h1 tabindex="-1">Abgegeben!</h1><p>Es fehlen noch: <span id="miss">${missing()}</span></p>${hostBtn('force','Ohne sie weitermachen')}${X}</div>`,
 write:()=>`<div class="wrap mid"><div class="top" style="width:100%"><h1 tabindex="-1">Such dir etwas aus</h1>${nclock()}</div><p>Jemand anderes muss es gleich malen.</p><div class="pick">${W.opts.map((o,i)=>`<button data-a="ntake" data-x="${i}">${esc(o)}</button>`).join('')}</div><form class="pick" data-f="ntext"><label for="nt">Oder denk dir selbst etwas aus</label><input id="nt" maxlength="60" autocomplete="off" required placeholder="Ein …"><button class="go">Eigenen Satz nehmen</button></form></div>`,
 draw:()=>pad(`<h2 tabindex="-1">${esc(W.t)}</h2>${nclock()}`,`<button class="go" id="done" data-a="ndone">Fertig</button>`),
 guess:()=>`<div class="wrap mid"><div class="top" style="width:100%"><h1 tabindex="-1">Was ist das?</h1>${nclock()}</div><canvas class="paper" id="watch" style="width:min(100%,50vh);aspect-ratio:1"></canvas><form class="pick" data-f="ntext"><label for="nt">Schreib auf, was du erkennst</label><input id="nt" maxlength="60" autocomplete="off" required><button class="go">Abgeben</button></form></div>`,
-rev:()=>{const end=W.chain.length==W.n,last=W.c==W.n-1,tx=W.chain.filter(c=>c.t);return `<div class="wrap"><h1 tabindex="-1">Post von ${nm(W.owner)}</h1><p>Mappe ${W.c+1} von ${W.n}</p><div class="chain">${W.chain.map((c,i)=>`<figure>${nwho(c.by)}${c.ink?`<canvas data-n="${i}" role="img" aria-label="Bild von ${nm(c.by)}"></canvas>`:`<div class="big say">${esc(c.t)}</div>`}</figure>`).join('')}</div>${end?`<h2 style="text-align:center">Aus „${esc(tx[0].t)}“ wurde „${esc(tx.at(-1).t)}“</h2>`:''}${W.host?hostBtn('next',end?last?'Fertig, zurück zum Raum':'Nächste Mappe':'Weiter','go'):`<p style="text-align:center">${nm(0)} blättert für alle weiter.</p>`}</div>`},
+rev:()=>{const end=W.chain.length==W.n,last=W.c==W.n-1,tx=W.chain.filter(c=>c.t);return `<div class="wrap"><h1 tabindex="-1">Post von ${nm(W.owner)}</h1><p>Mappe ${W.c+1} von ${W.n}</p><div class="chain">${W.chain.map((c,i)=>`<figure>${nwho(c.by)}${c.ink?`<canvas data-n="${i}" role="img" aria-label="Bild von ${nm(c.by)}"></canvas>`:`<div class="big say">${esc(c.t)}</div>`}</figure>`).join('')}</div>${end?`<h2 style="text-align:center">Aus „${esc(tx[0].t)}“ wurde „${esc(tx.at(-1).t)}“</h2>`:''}${W.host?hostBtn('next',end?last?'Fertig, zurück zum Raum':'Nächste Mappe':'Weiter','go'):`<p style="text-align:center">${nm(0)} blättert für alle weiter.</p>`}${end&&last?pdfB():''}</div>`},
 lpick:()=>`<div class="wrap mid"><h1 tabindex="-1">Du malst!</h1><p>Such dir ein Wort aus.</p><div class="pick">${W.opts.map((o,i)=>`<button data-a="nword" data-x="${i}">${esc(o)}</button>`).join('')}</div></div>`,
 lwait:()=>`<div class="wrap mid">${cray(W.d,'guy')}<h1 tabindex="-1">${nm(W.d)} malt gleich</h1><p>Zug ${W.turn} von ${W.all}</p>${hostBtn('force','Überspringen')}${X}</div>`,
 ldraw:()=>pad(`<h2 tabindex="-1">${esc(W.word)}</h2>${nclock()}`,`<ul id="feed" class="feed">${feed()}</ul>`),
@@ -137,7 +141,8 @@ const resumeNet=()=>{if(typeof Peer=='undefined')return false;const o=loadNet(),
 addEventListener('hashchange',()=>{if(!N)resumeNet()});
 V.setN=()=>{const h=location.hash.slice(1).toUpperCase(),c=/^[A-Z2-9]{5}$/.test(h)?h:'',ok=/^http/.test(location.protocol)&&self.RTCPeerConnection;return `<div class="wrap"><div class="top"><h1 tabindex="-1">Jeder am eigenen Handy</h1><button data-a="view" data-x="home">Zurück</button></div>${ok?`<p>Eine Person öffnet den Raum, alle anderen kommen per QR-Code oder Code dazu. 3 bis 10 Leute.</p><label for="nn">Dein Name</label><input id="nn" maxlength="16" autocomplete="off" value="${esc(S.netName||'')}">${c?'':'<button class="go" data-a="nhost">Neuen Raum öffnen</button>'}<form data-f="njoin" style="display:grid;gap:10px"><label for="nc">${c?'Raumcode':'Oder einem Raum beitreten'}</label><input id="nc" maxlength="5" autocomplete="off" autocapitalize="characters" placeholder="Code" value="${c}"><button ${c?'class="go"':''}>Beitreten</button></form>`:'<p>Dafür muss diese Datei im Internet liegen, damit die anderen sie öffnen können. Ladet sie zum Beispiel bei Netlify Drop hoch und startet das Spiel über die Adresse, die ihr dort bekommt.</p>'}</div>`};
 const myName=()=>{const v=$('#nn').value.trim().slice(0,16);if(!v){$('#nn').placeholder='Bitte einen Namen eingeben';$('#nn').focus()}return v};
-Object.assign(acts,{nhost:()=>{const n=myName();if(n)enter('host',rid(5),n)},
+Object.assign(acts,{npdf:(x,b)=>{pdfBusy(b);if(H)savePdf(bookOf());else{send({t:'book'});clearTimeout(pdfWait);pdfWait=setTimeout(pdfFail,30000)}},
+ nhost:()=>{const n=myName();if(n)enter('host',rid(5),n)},
  ctl:x=>send({t:'ctl',a:x}),nset:(x,b)=>send({t:'ctl',a:'set',k:b.dataset.k,x:isNaN(x)?x:+x}),kick:x=>send({t:'ctl',a:'kick',i:+x}),
  copy:async(x,b)=>{try{await navigator.clipboard.writeText(link());b.textContent='Kopiert!'}catch{b.textContent=link()}},
  ntake:x=>send({t:'text',s:W.s,v:W.opts[x]}),ndone:()=>{if(drawn())submitWork()},nword:x=>send({t:'word',x:+x})});
